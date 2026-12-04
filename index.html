@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка справок — Data Matrix с цифровой подписью</title>
+<meta name="description" content="Деканат выпускает справку с Data Matrix и цифровой подписью, любой проверяет её подлинность сканом">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%233a1d4a'/%3E%3Cpath d='M4 4v8h8M6 6h2v2H6zM9 9h2v2H9z' fill='white' stroke='white'/%3E%3C/svg%3E">
+<script src="lib/zxing.js"></script>
+<style>
+  :root { --bg: #f6f3f8; --card: #fff; --ink: #1d1624; --muted: #6f6578; --line: #e8e1ee; --accent: #6b2d84;
+          --accent-soft: #f1e8f6; --ok: #12a26b; --err: #d64545; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 32px 20px 48px; }
+  header { text-align: center; margin-bottom: 22px; }
+  .logo { width: 46px; height: 46px; border-radius: 13px; background: var(--accent); display: inline-grid; place-items: center;
+          color: #fff; font-size: 22px; font-weight: 700; }
+  h1 { font-size: 26px; margin: 10px 0 4px; letter-spacing: -.3px; }
+  header p { margin: 0; color: var(--muted); font-size: 15px; }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #ebe4f0; border-radius: 12px; padding: 4px; gap: 4px;
+         margin-bottom: 16px; }
+  .seg button { border: 0; background: transparent; font: inherit; font-size: 15px; font-weight: 600; color: var(--muted);
+                padding: 9px 10px; border-radius: 9px; cursor: pointer; }
+  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(30,20,45,.12); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px;
+          box-shadow: 0 8px 30px rgba(30,20,45,.05); margin-bottom: 16px; }
+  label { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 6px; }
+  input, select { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 11px; padding: 9px 12px; background: var(--bg);
+                  color: var(--ink); margin-bottom: 12px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .btn { border: 0; font: inherit; font-weight: 600; font-size: 15px; border-radius: 11px; padding: 11px 16px; cursor: pointer;
+         background: var(--accent); color: #fff; }
+  .btn.ghost { background: var(--accent-soft); color: var(--accent); }
+  .btn.warn { background: #fbe9e9; color: var(--err); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 14px; }
+  .note { font-size: 13px; color: var(--muted); margin-top: 10px; }
+
+  /* справка */
+  .doc { background: #fff; border: 1px solid #d9d3de; border-radius: 4px; padding: 34px 34px 140px; position: relative;
+         font-family: "Times New Roman", Georgia, serif; font-size: 16px; line-height: 1.55; box-shadow: 0 10px 30px rgba(0,0,0,.07); }
+  .doc .uni { text-align: center; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; font-size: 15px; }
+  .doc .sub { text-align: center; font-size: 13px; color: #555; border-bottom: 1px solid #222; padding-bottom: 10px; margin-bottom: 18px; }
+  .doc h3 { text-align: center; margin: 8px 0 14px; font-size: 20px; letter-spacing: 2px; }
+  .doc .num { font-size: 13px; color: #444; margin-bottom: 14px; }
+  .doc .sign { position: absolute; left: 34px; right: 160px; bottom: 50px; display: flex; justify-content: space-between; font-size: 14px; }
+  .doc .dm { position: absolute; right: 26px; bottom: 22px; width: 96px; text-align: center; font: 10px/1.3 "Segoe UI", sans-serif; color: #555; }
+  .doc .dm svg { width: 96px; height: 96px; display: block; }
+  .doc .stamp { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%) rotate(-14deg); border: 3px solid #e34b4b;
+                color: #e34b4b; font: 700 15px "Segoe UI", sans-serif; padding: 4px 10px; border-radius: 6px; opacity: .85; }
+
+  .cam { position: relative; aspect-ratio: 4 / 3; background: #15101a; border-radius: 14px; overflow: hidden;
+         display: grid; place-items: center; color: #b9aec2; font-size: 14px; text-align: center; padding: 16px; }
+  .cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cam .frame { position: absolute; inset: 22% 28%; border-radius: 14px; box-shadow: 0 0 0 999px rgba(15,10,20,.35);
+                border: 2px solid rgba(255,255,255,.85); display: none; }
+  .cam.live .frame { display: block; }
+  .verdict { display: none; border-radius: 14px; padding: 16px; color: #fff; }
+  .verdict.show { display: block; animation: pop .25s ease-out; }
+  @keyframes pop { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .verdict b { font-size: 21px; display: block; }
+  .verdict dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 10px 0 0; font-size: 15px; }
+  .verdict dt { opacity: .8; }
+  .verdict dd { margin: 0; font-weight: 600; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 18px; }
+  [hidden] { display: none !important; }
+  @media print {
+    body { background: #fff; }
+    header, .seg, .card:not(.print), footer, .no-print { display: none !important; }
+    .card.print { border: 0; box-shadow: none; padding: 0; }
+    .doc { border: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">✓</div>
+    <h1>Проверка справок</h1>
+    <p>Data Matrix с цифровой подписью деканата: подделку видно за один скан</p>
+  </header>
+
+  <div class="seg" id="tabs">
+    <button class="on" data-tab="issue">Выдать справку · деканат</button>
+    <button data-tab="check">Проверить справку</button>
+  </div>
+
+  <section id="issue">
+    <form class="card" id="form">
+      <label for="fio">ФИО студента</label>
+      <input id="fio" value="Каримов Алишер Бахтиёрович" required>
+      <div class="grid2">
+        <div><label for="group">Группа</label><input id="group" value="К640-25" required></div>
+        <div><label for="course">Курс</label><input id="course" value="2" required></div>
+      </div>
+      <label for="kind">Куда предъявить</label>
+      <select id="kind">
+        <option>по месту требования</option>
+        <option>в военкомат</option>
+        <option>в посольство</option>
+        <option>в отдел социальной защиты</option>
+      </select>
+      <div class="row"><button class="btn">Выпустить справку</button></div>
+    </form>
+
+    <div class="card print" id="docCard" hidden>
+      <div class="doc" id="doc"></div>
+      <div class="row no-print">
+        <button class="btn" id="printBtn">Распечатать</button>
+        <button class="btn ghost" id="toCheck">Проверить её</button>
+        <button class="btn warn" id="forge">Подделать ФИО (демо)</button>
+      </div>
+      <div class="note no-print" id="forgeNote" hidden>Мошенник исправил одну букву в ФИО и перерисовал код, но подписать заново не может:
+        у него нет ключа деканата. Нажми «Проверить её».</div>
+    </div>
+  </section>
+
+  <section id="check" hidden>
+    <div class="card">
+      <div class="cam" id="cam">
+        <video id="video" playsinline muted hidden></video>
+        <div class="frame"></div>
+        <div id="camText">Наведи камеру на Data Matrix в углу справки</div>
+      </div>
+      <div class="row">
+        <button class="btn" id="camBtn">Включить камеру</button>
+        <button class="btn ghost" id="fileBtn">Фото справки</button>
+        <input type="file" id="file" accept="image/*" hidden>
+      </div>
+    </div>
+    <div class="verdict" id="verdict"></div>
+  </section>
+
+  <footer>Подпись ECDSA P-256 (Web Crypto) · Data Matrix — zxing-wasm · всё работает в браузере, без сервера<br>
+    Демо: ключ деканата встроен в страницу. В настоящей системе он хранится только в деканате.</footer>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const { writeBarcode, readBarcodes, prepareZXingModule } = ZXingWASM;
+prepareZXingModule({ overrides: { locateFile: (path, prefix) => path.endsWith(".wasm") ? "lib/" + path : prefix + path } });
+
+// Демо-ключи деканата. Открытый ключ проверяет подпись; закрытый в реальности лежит только в деканате.
+const PUBLIC = { kty: "EC", crv: "P-256", x: "p5PS6kB5oBfBX-VepAk4lt70kiiwqiHIyKtUd7DpCQM", y: "oT4qeTqpv2EJbAB0_JMH9jlvRw6NUI2x9xMEIBB96i8" };
+const PRIVATE = { ...PUBLIC, d: "BU7epjeyjn_4RzM0_7kXvpLTPSXcSQE6vTq_1aaYmXo" };
+const ALG = { name: "ECDSA", namedCurve: "P-256" }, SIG = { name: "ECDSA", hash: "SHA-256" };
+const keys = Promise.all([
+  crypto.subtle.importKey("jwk", PRIVATE, ALG, false, ["sign"]),
+  crypto.subtle.importKey("jwk", PUBLIC, ALG, false, ["verify"]),
+]);
+const enc = new TextEncoder();
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+
+// Формат кода: VU1|номер|ФИО|группа|курс|куда|дата|подпись. Подписано всё до последнего «|».
+const FIELDS = ["num", "fio", "group", "course", "kind", "date"];
+async function sign(d) {
+  const body = ["VU1", ...FIELDS.map(f => d[f].replace(/\|/g, "/"))].join("|");
+  const sig = await crypto.subtle.sign(SIG, (await keys)[0], enc.encode(body));
+  return body + "|" + b64u(sig);
+}
+async function verify(text) {
+  const parts = text.split("|");
+  if (parts[0] !== "VU1" || parts.length !== FIELDS.length + 2) return { state: "foreign" };
+  const d = Object.fromEntries(FIELDS.map((f, i) => [f, parts[i + 1]]));
+  const body = parts.slice(0, -1).join("|");
+  let ok = false;
+  try { ok = await crypto.subtle.verify(SIG, (await keys)[1], unb64u(parts.at(-1)), enc.encode(body)); } catch {}
+  return { state: ok ? "ok" : "forged", d };
+}
+
+// ---------- деканат ----------
+let current = null;  // { d, text, forged }
+async function dmSvg(text) {
+  const r = await writeBarcode(text, { format: "DataMatrix", scale: 4, addQuietZones: true, options: "forceSquare,eci=26" });
+  if (r.error) throw new Error(r.error);
+  return r.svg.replace(/<svg width="(\d+)" height="(\d+)"/, '<svg viewBox="0 0 $1 $2"');
+}
+async function render() {
+  const { d, text, forged } = current;
+  $("doc").innerHTML = `
+    <div class="uni">Vatan University</div>
+    <div class="sub">Республика Узбекистан, г. Ташкент · деканат</div>
+    <h3>СПРАВКА</h3>
+    <div class="num">№ ${esc(d.num)} от ${esc(d.date)}</div>
+    <p>Дана <b>${esc(d.fio)}</b> в том, что он(а) действительно является студентом(кой) ${esc(d.course)} курса,
+       группа ${esc(d.group)}, очной формы обучения Vatan University.</p>
+    <p>Справка выдана для предъявления ${esc(d.kind)}.</p>
+    <div class="sign"><span>Декан факультета</span><span>__________</span></div>
+    <div class="dm">${await dmSvg(text)}Проверить подлинность</div>
+    ${forged ? '<div class="stamp no-print">ПОДДЕЛКА · демо</div>' : ""}`;
+  $("docCard").hidden = false;
+  $("forgeNote").hidden = !forged;
+}
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const now = new Date();
+  const d = {
+    num: "VU-" + now.getFullYear() + "-" + String(Math.floor(Math.random() * 90000) + 10000),
+    fio: $("fio").value.trim(), group: $("group").value.trim(), course: $("course").value.trim(),
+    kind: $("kind").value, date: now.toLocaleDateString("ru-RU"),
+  };
+  current = { d, text: await sign(d), forged: false };
+  await render();
+  $("docCard").scrollIntoView({ behavior: "smooth" });
+};
+$("printBtn").onclick = () => print();
+$("forge").onclick = async () => {
+  if (!current) return;
+  // Подделка: меняем одну букву в ФИО, подпись оставляем старую — новую без ключа не сделать.
+  const parts = current.text.split("|");
+  const fio = parts[2];
+  const i = Math.max(0, fio.indexOf(" ") + 1);
+  const swapped = fio.slice(0, i) + (fio[i] === "А" ? "О" : "А") + fio.slice(i + 1);
+  parts[2] = swapped;
+  current = { d: { ...current.d, fio: swapped }, text: parts.join("|"), forged: true };
+  await render();
+};
+$("toCheck").onclick = async () => {
+  selectTab("check");
+  // Как будто отсканировали напечатанную справку: читаем код с картинки, а не берём текст напрямую.
+  const svg = $("doc").querySelector(".dm svg");
+  const img = new Image();
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.outerHTML);
+  await img.decode();
+  const c = document.createElement("canvas");
+  c.width = c.height = 400;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, 400, 400); g.drawImage(img, 20, 20, 360, 360);
+  const found = await readBarcodes(g.getImageData(0, 0, 400, 400), READ);
+  show(found.length && found[0].isValid ? await verify(found[0].text) : { state: "none" });
+};
+
+// ---------- проверка ----------
+const READ = { formats: ["DataMatrix"], tryHarder: true, maxNumberOfSymbols: 1 };
+function show(r) {
+  const v = $("verdict");
+  v.classList.remove("show"); void v.offsetWidth; v.classList.add("show");
+  const fields = r.d ? `<dl><dt>Номер</dt><dd>${esc(r.d.num)}</dd><dt>ФИО</dt><dd>${esc(r.d.fio)}</dd>
+    <dt>Группа</dt><dd>${esc(r.d.group)}, ${esc(r.d.course)} курс</dd><dt>Выдана</dt><dd>${esc(r.d.date)}</dd></dl>` : "";
+  const V = {
+    ok:      ["var(--ok)", "✓ Справка подлинная", "Подпись деканата верна, данные не менялись после выдачи."],
+    forged:  ["var(--err)", "✕ Подделка", "Данные в коде изменены после выдачи — подпись деканата не сходится."],
+    foreign: ["#8a7f93", "Это не справка Vatan University", "Код прочитан, но в нём нет подписи деканата."],
+    none:    ["#8a7f93", "Код не найден", "Сними Data Matrix крупнее и ровнее."],
+  }[r.state];
+  v.style.background = V[0];
+  v.innerHTML = `<b>${V[1]}</b>${V[2]}${fields}`;
+}
+
+let stream = null, timer = null;
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d", { willReadFrequently: true });
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } } });
+  } catch { $("camText").textContent = "Камера недоступна: разреши доступ или выбери фото."; return; }
+  const v = $("video");
+  v.srcObject = stream; v.hidden = false; await v.play();
+  $("cam").classList.add("live"); $("camText").hidden = true; $("camBtn").textContent = "Выключить камеру";
+  scanLoop();
+}
+function stopCamera() {
+  clearTimeout(timer);
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  $("video").hidden = true; $("cam").classList.remove("live"); $("camText").hidden = false; $("camBtn").textContent = "Включить камеру";
+}
+async function scanLoop() {
+  if (!stream) return;
+  const v = $("video");
+  if (v.videoWidth) {
+    canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+    ctx.drawImage(v, 0, 0);
+    const found = await readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height), READ);
+    if (found.length && found[0].isValid) { navigator.vibrate?.(60); stopCamera(); return show(await verify(found[0].text)); }
+  }
+  timer = setTimeout(scanLoop, 200);
+}
+$("camBtn").onclick = () => stream ? stopCamera() : startCamera();
+$("fileBtn").onclick = () => $("file").click();
+$("file").onchange = async () => {
+  const f = $("file").files[0]; if (!f) return;
+  stopCamera(); $("file").value = "";
+  const found = await readBarcodes(f, READ);
+  show(found.length && found[0].isValid ? await verify(found[0].text) : { state: "none" });
+};
+
+function selectTab(name) {
+  for (const x of $("tabs").children) x.classList.toggle("on", x.dataset.tab === name);
+  $("issue").hidden = name !== "issue";
+  $("check").hidden = name !== "check";
+  if (name !== "check") stopCamera();
+}
+$("tabs").onclick = e => { const b = e.target.closest("button"); if (b) selectTab(b.dataset.tab); };
+</script>
+</body>
+</html>
